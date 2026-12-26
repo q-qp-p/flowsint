@@ -55,7 +55,7 @@ class CryptoWallet(FlowsintType):
         return self
 
     @classmethod
-    def from_string(cls, line: str):
+    def from_string(cls, line: str) -> Self:
         """Parse a crypto wallet from a raw string."""
         return cls(address=line.strip())
 
@@ -79,6 +79,11 @@ class CryptoWallet(FlowsintType):
         # Bitcoin SegWit pattern: starts with bc1, 39-59 characters
         bitcoin_segwit_pattern = r"^bc1[a-z0-9]{39,59}$"
         if re.match(bitcoin_segwit_pattern, line):
+            return True
+
+        # Nano (XNO) pattern: nano_ (or legacy xrb_), then 60 base32 characters
+        nano_pattern = r"^(?:nano|xrb)_[13][13-9a-km-uw-z]{59}$"
+        if re.match(nano_pattern, line):
             return True
 
         return False
@@ -248,7 +253,7 @@ class CryptoNFT(FlowsintType):
     )
 
     @property
-    def uid(self):
+    def uid(self) -> str:
         return f"{self.contract_address}:{self.token_id}"
 
     @field_validator("contract_address")
