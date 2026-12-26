@@ -53,9 +53,8 @@ export const TopNavbar = memo(() => {
       data-tour-id="navigation"
     >
       <div className="flex items-center gap-4">
-        <Link to="/dashboard" className="flex items-center gap-2">
-          <img src="/icon.png" alt="Flowsint" className="h-8 w-8" />
-          <span className="text-lg font-semibold">Flowsint</span>
+        <Link to="/dashboard" className="flex items-center">
+          <img src="/logo-wordmark.svg" alt="Flowsint" className="h-4" />
         </Link>
         <div className="hidden lg:flex items-center gap-2">
           {investigationId && <InvestigationSelector />}
@@ -186,7 +185,7 @@ export function InvestigationMenu({
             className="h-full w-full"
             target="_blank"
             rel="noopener noreferrer"
-            href="https://github.com/reconurge/flowsint"
+            href="https://github.com/flowsint/flowsint"
           >
             GitHub
           </a>
@@ -196,7 +195,7 @@ export function InvestigationMenu({
             className="h-full w-full"
             target="_blank"
             rel="noopener noreferrer"
-            href="https://github.com/reconurge/flowsint/issues"
+            href="https://github.com/flowsint/flowsint/issues"
           >
             Support
           </a>
