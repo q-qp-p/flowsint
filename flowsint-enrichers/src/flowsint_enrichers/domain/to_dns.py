@@ -4,6 +4,7 @@ from tools.network.dnsx import DnsxTool
 
 from flowsint_core.core.enricher_base import Enricher
 from flowsint_core.core.logger import Logger
+from flowsint_core.core.vault import VaultProtocol
 from flowsint_enrichers.registry import flowsint_enricher
 from flowsint_types.domain import Domain
 from flowsint_types.ip import Ip
@@ -20,10 +21,10 @@ class DomainToDnsEnricher(Enricher):
         self,
         sketch_id: Optional[str] = None,
         scan_id: Optional[str] = None,
-        vault=None,
+        vault: Optional[VaultProtocol] = None,
         params: Optional[Dict[str, Any]] = None,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         super().__init__(
             sketch_id=sketch_id,
             scan_id=scan_id,
@@ -71,18 +72,18 @@ class DomainToDnsEnricher(Enricher):
     async def scan(self, data: List[InputType]) -> List[OutputType]:
         results: List[OutputType] = []
 
+        # A dnsx that can't start (e.g. the Docker daemon is unreachable) means
+        # nothing was queried at all. Raise instead of returning [] so the
+        # scan ends FAILED rather than COMPLETED with no results (#229).
         try:
             dnsx = DnsxTool()
         except Exception as e:
-            Logger.error(
-                self.sketch_id,
-                {"message": f"[DNSX] Failed to initialize dnsx: {e}"},
-            )
-            return results
+            raise RuntimeError(f"[DNSX] Failed to initialize dnsx: {e}") from e
 
         aaaa = self.params.get("ipv6", "true") == "true"
         api_key = self.get_secret("PDCP_API_KEY", None)
 
+        failures: List[str] = []
         for d in data:
             try:
                 ips = dnsx.resolve_domain(d.domain, aaaa=aaaa, api_key=api_key)
@@ -91,6 +92,7 @@ class DomainToDnsEnricher(Enricher):
                     self.sketch_id,
                     {"message": f"[DNSX] Error resolving {d.domain}: {e}"},
                 )
+                failures.append(f"{d.domain}: {e}")
                 continue
 
             for ip in ips:
@@ -107,10 +109,19 @@ class DomainToDnsEnricher(Enricher):
                     {"message": f"[DNSX] {d.domain} -> {ip}"},
                 )
 
+        # Keep partial results when only some domains failed, but if dnsx
+        # failed for every input the scan must not look like an empty success.
+        if data and len(failures) == len(data):
+            raise RuntimeError(
+                f"[DNSX] dnsx failed for every domain: {'; '.join(failures)}"
+            )
+
         return results
 
     def postprocess(
-        self, results: List[OutputType], original_input: List[InputType] = None
+        self,
+        results: List[OutputType],
+        original_input: Optional[List[InputType]] = None,
     ) -> List[OutputType]:
         for ip_obj in results:
             if not self._graph_service:
