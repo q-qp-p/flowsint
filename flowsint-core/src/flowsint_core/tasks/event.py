@@ -21,7 +21,9 @@ def _event_payload(content: Any) -> dict[str, Any]:
 
 
 @celery.task(name="emit_event")
-def emit_event_task(log_id: str, sketch_id: str, log_type: EventLevel, content: Any):
+def emit_event_task(
+    log_id: str, sketch_id: str, log_type: EventLevel, content: Any
+) -> None:
     """Celery task to emit a log event."""
     event = Event(
         id=log_id,
@@ -36,7 +38,7 @@ def emit_event_task(log_id: str, sketch_id: str, log_type: EventLevel, content: 
 @celery.task(name="emit_status_event")
 def emit_status_event_task(
     log_id: str, sketch_id: str, log_type: EventLevel, content: Any
-):
+) -> None:
     """Celery task to emit a status event (COMPLETED) to status channel."""
     event = Event(
         id=log_id,
