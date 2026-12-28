@@ -487,34 +487,31 @@ class Neo4jGraphRepository:
 
     def delete_all_sketch_nodes(self, sketch_id: str) -> int:
         """
-        Soft delete all nodes and relationships for a sketch.
+        Permanently delete all nodes and relationships for a sketch.
+
+        Unlike delete_nodes, this also removes soft-deleted nodes: it runs when
+        the sketch itself is deleted, so nothing could restore them afterwards.
 
         Args:
             sketch_id: Investigation sketch ID
 
         Returns:
-            Number of nodes soft-deleted
+            Number of nodes deleted
         """
         if not self._connection:
             return 0
 
+        # Deletes in batches of 1000 nodes. IN TRANSACTIONS needs an auto-commit
+        # transaction, so this has to go through query(), not execute_write().
         query = """
-        OPTIONAL MATCH (n {sketch_id: $sketch_id})
-        WHERE n IS NOT NULL AND n.deleted_at IS NULL
-        OPTIONAL MATCH (n)-[r]-()
-        WHERE r.sketch_id = $sketch_id AND r.deleted_at IS NULL
-        SET n.deleted_at = $deleted_at
-        SET r.deleted_at = $deleted_at
-        RETURN count(DISTINCT n) as deleted_count
+        MATCH (n {sketch_id: $sketch_id})
+        CALL (n) {
+            DETACH DELETE n
+        } IN TRANSACTIONS
+        RETURN count(*) as deleted_count
         """
 
-        result = self._connection.query(
-            query,
-            {
-                "sketch_id": sketch_id,
-                "deleted_at": datetime.now(timezone.utc).isoformat(),
-            },
-        )
+        result = self._connection.query(query, {"sketch_id": sketch_id})
         return result[0]["deleted_count"] if result else 0
 
     def get_sketch_graph(
