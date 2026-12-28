@@ -40,12 +40,8 @@ export const XTermTerminal = forwardRef<TerminalHandle, XTermTerminalProps>(
     useEffect(() => {
       if (!terminalRef.current) return
 
-      // Detect dark mode
-      const isDark = document.documentElement.classList.contains('dark')
-
       // Light theme colors
       const lightTheme = {
-        background: '#fcfcfc',
         foreground: '#1a1a1a',
         cursor: '#ec615e',
         cursorAccent: '#000000',
@@ -71,7 +67,6 @@ export const XTermTerminal = forwardRef<TerminalHandle, XTermTerminalProps>(
 
       // Dark theme colors
       const darkTheme = {
-        background: '#1b1b1b',
         foreground: '#e5e5e5',
         cursor: '#ec615e',
         cursorAccent: '#000000',
@@ -95,6 +90,15 @@ export const XTermTerminal = forwardRef<TerminalHandle, XTermTerminalProps>(
         brightWhite: '#fafafa'
       }
 
+      // Background follows the app's --background token, so it never drifts from the UI
+      const getTheme = () => {
+        const root = document.documentElement
+        return {
+          ...(root.classList.contains('dark') ? darkTheme : lightTheme),
+          background: getComputedStyle(root).getPropertyValue('--background').trim()
+        }
+      }
+
       const terminal = new Terminal({
         fontFamily:
           '"Fira Code", "JetBrains Mono", "Cascadia Code", Menlo, Monaco, "Courier New", monospace',
@@ -102,7 +106,7 @@ export const XTermTerminal = forwardRef<TerminalHandle, XTermTerminalProps>(
         lineHeight: 1.4,
         cursorBlink: false,
         cursorStyle: 'block',
-        theme: isDark ? darkTheme : lightTheme,
+        theme: getTheme(),
         allowProposedApi: true,
         scrollback: 10000,
         convertEol: true,
@@ -146,9 +150,7 @@ export const XTermTerminal = forwardRef<TerminalHandle, XTermTerminalProps>(
 
       // Watch for theme changes (dark/light mode)
       const themeObserver = new MutationObserver(() => {
-        const isDark = document.documentElement.classList.contains('dark')
-        const newTheme = isDark ? darkTheme : lightTheme
-        terminal.options.theme = newTheme
+        terminal.options.theme = getTheme()
       })
 
       themeObserver.observe(document.documentElement, {
