@@ -29,8 +29,8 @@ def create_llm_provider(
         api_key = os.environ.get(env_var)
         if not api_key:
             raise ValueError(
-                f"API key not configured. Set {env_var} environment variable "
-                f"or pass api_key argument."
+                f"API key not configured. Add {env_var} in the Vault "
+                f"or set it as an environment variable"
             )
 
     model_env = os.environ.get("LLM_MODEL")
