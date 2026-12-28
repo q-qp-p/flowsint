@@ -1,4 +1,4 @@
-from typing import List
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 from tools.network.subfinder import SubfinderTool
@@ -30,69 +30,97 @@ class SubdomainEnricher(Enricher):
     def key(cls) -> str:
         return "domain"
 
-    async def scan(self, data: List[InputType]) -> List[OutputType]:
+    async def scan(self, data: List[InputType]) -> List[Dict[str, Any]]:
         """Find subdomains using subfinder (Docker) or fallback to crt.sh."""
-        domains: List[OutputType] = []
+        domains: List[Dict[str, Any]] = []
+        failures: List[str] = []
 
         for md in data:
             d = Domain(domain=md.domain)
             # Try subfinder first (Docker-based)
-            subdomains = self.__get_subdomains_from_subfinder(d.domain)
+            subdomains, subfinder_error = self.__get_subdomains_from_subfinder(d.domain)
 
             # If subfinder fails or returns no results, fallback to crt.sh
             if not subdomains:
+                reason = (
+                    f"subfinder failed for {d.domain} ({subfinder_error})"
+                    if subfinder_error
+                    else f"subfinder found nothing for {d.domain}"
+                )
                 Logger.warn(
                     self.sketch_id,
-                    {
-                        "message": f"subfinder failed for {d.domain}, falling back to crt.sh"
-                    },
+                    {"message": f"{reason}, falling back to crt.sh"},
                 )
-                subdomains = self.__get_subdomains_from_crtsh(d.domain)
+                try:
+                    subdomains = self.__get_subdomains_from_crtsh(d.domain)
+                except Exception as e:
+                    if subfinder_error is None:
+                        # subfinder did run and found nothing: that is a real,
+                        # empty answer, so crt.sh failing is not fatal here.
+                        Logger.warn(
+                            self.sketch_id,
+                            {"message": f"crt.sh failed for {d.domain}: {e}"},
+                        )
+                    else:
+                        # Neither source could be queried, so an empty result
+                        # would be a lie: report it and count it (#229).
+                        Logger.error(
+                            self.sketch_id,
+                            {
+                                "message": f"No subdomain source worked for {d.domain}: "
+                                f"subfinder: {subfinder_error}; crt.sh: {e}"
+                            },
+                        )
+                        failures.append(
+                            f"{d.domain}: subfinder: {subfinder_error}; crt.sh: {e}"
+                        )
+                        continue
 
             domains.append({"domain": d.domain, "subdomains": sorted(subdomains)})
+
+        # Keep partial results when only some domains failed, but if no source
+        # could be queried for any input, the scan must not look like an empty
+        # success.
+        if data and len(failures) == len(data):
+            raise RuntimeError(
+                f"Subdomain lookup failed for every domain: {'; '.join(failures)}"
+            )
 
         return domains
 
     def __get_subdomains_from_crtsh(self, domain: str) -> set[str]:
+        """Query crt.sh. Raises if crt.sh cannot be queried or answers badly."""
         subdomains: set[str] = set()
-        try:
-            response = requests.get(
-                f"https://crt.sh/?q=%25.{domain}&output=json", timeout=60
-            )
-            if response.ok:
-                entries = response.json()
-                for entry in entries:
-                    name_value = entry.get("name_value", "")
-                    for sub in name_value.split("\n"):
-                        sub = sub.strip().lower()
-                        if (
-                            "*" not in sub
-                            and is_valid_domain(sub)
-                            and sub.endswith(domain)
-                            and sub != domain
-                        ):
-                            subdomains.add(sub)
-                        elif "*" in sub:
-                            continue
-        except Exception as e:
-            Logger.error(
-                self.sketch_id, {"message": f"crt.sh failed for {domain}: {e}"}
-            )
+        response = requests.get(
+            f"https://crt.sh/?q=%25.{domain}&output=json", timeout=60
+        )
+        response.raise_for_status()
+        entries = response.json()
+        for entry in entries:
+            name_value = entry.get("name_value", "")
+            for sub in name_value.split("\n"):
+                sub = sub.strip().lower()
+                if (
+                    "*" not in sub
+                    and is_valid_domain(sub)
+                    and sub.endswith(domain)
+                    and sub != domain
+                ):
+                    subdomains.add(sub)
         return subdomains
 
-    def __get_subdomains_from_subfinder(self, domain: str) -> set[str]:
-        subdomains: set[str] = set()
+    def __get_subdomains_from_subfinder(
+        self, domain: str
+    ) -> Tuple[set[str], Optional[str]]:
+        """Run subfinder. Returns the subdomains and the error, if it failed."""
         try:
             subfinder = SubfinderTool()
-            subdomains = subfinder.launch(domain)
+            return set(subfinder.launch(domain)), None
         except Exception as e:
-            Logger.error(
-                self.sketch_id, {"message": f"subfinder exception for {domain}: {e}"}
-            )
-        return subdomains
+            return set(), str(e)
 
     def postprocess(
-        self, results: List[OutputType], original_input: List[InputType]
+        self, results: List[Dict[str, Any]], original_input: List[InputType]
     ) -> List[OutputType]:
         output: List[OutputType] = []
         for domain_obj in results:

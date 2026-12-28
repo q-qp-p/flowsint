@@ -37,9 +37,18 @@ class DomainToTLS(Enricher):
         results: List[OutputType] = []
 
         Logger.info(self.sketch_id, f"(DomainToTLS) Received {len(data)} inputs")
+
+        # An httpx that can't start (e.g. the Docker daemon is unreachable)
+        # means nothing was queried. Raise instead of returning [] so the scan
+        # ends FAILED rather than COMPLETED with no results (#229).
+        try:
+            tool = HttpxTool()
+        except Exception as e:
+            raise RuntimeError(f"(DomainToTLS) Failed to initialize httpx: {e}") from e
+
+        failures: List[str] = []
         for domain in data:
             try:
-                tool = HttpxTool()
                 httpx_results = tool.launch(target=domain.domain, args=["-tls-probe"])
 
                 if not httpx_results:
@@ -76,6 +85,14 @@ class DomainToTLS(Enricher):
                         "message": f"(DomainToTLS) Exception while querying the domain '{domain.domain}': {e}"
                     },
                 )
+                failures.append(f"{domain.domain}: {e}")
+
+        # Keep partial results when only some domains failed, but if httpx
+        # failed for every input the scan must not look like an empty success.
+        if data and len(failures) == len(data):
+            raise RuntimeError(
+                f"(DomainToTLS) httpx failed for every domain: {'; '.join(failures)}"
+            )
 
         return results
 

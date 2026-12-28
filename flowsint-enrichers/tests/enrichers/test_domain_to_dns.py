@@ -125,3 +125,59 @@ async def test_scan_skips_unresolvable_domain(monkeypatch):
 
     results = await enricher.scan([Domain(domain="example.com")])
     assert results == []
+
+
+# ---------------------------------------------------------------------------
+# Failure propagation (#229): a dnsx that never ran must not look like an
+# empty, successful scan.
+# ---------------------------------------------------------------------------
+class _FailingDnsx:
+    def __init__(self, failing):
+        self._failing = failing
+
+    def resolve_domain(self, domain, aaaa=True, api_key=None):
+        if domain in self._failing:
+            raise RuntimeError(f"docker error for {domain}")
+        return ["93.184.216.34"]
+
+
+@pytest.mark.asyncio
+async def test_scan_raises_when_dnsx_cannot_start(monkeypatch):
+    def _broken_dnsx():
+        raise RuntimeError("Failed to connect to Docker daemon")
+
+    monkeypatch.setattr("flowsint_enrichers.domain.to_dns.DnsxTool", _broken_dnsx)
+
+    enricher = DomainToDnsEnricher(sketch_id="s", scan_id="t", graph_service=None)
+    from flowsint_types.domain import Domain
+
+    with pytest.raises(RuntimeError, match="Failed to initialize dnsx"):
+        await enricher.scan([Domain(domain="example.com")])
+
+
+@pytest.mark.asyncio
+async def test_scan_raises_when_every_domain_fails(monkeypatch):
+    fake = _FailingDnsx({"example.com", "example.org"})
+    monkeypatch.setattr("flowsint_enrichers.domain.to_dns.DnsxTool", lambda: fake)
+
+    enricher = DomainToDnsEnricher(sketch_id="s", scan_id="t", graph_service=None)
+    from flowsint_types.domain import Domain
+
+    with pytest.raises(RuntimeError, match="dnsx failed for every domain"):
+        await enricher.scan(
+            [Domain(domain="example.com"), Domain(domain="example.org")]
+        )
+
+
+@pytest.mark.asyncio
+async def test_scan_keeps_partial_results_when_some_domains_fail(monkeypatch):
+    fake = _FailingDnsx({"example.org"})
+    monkeypatch.setattr("flowsint_enrichers.domain.to_dns.DnsxTool", lambda: fake)
+
+    enricher = DomainToDnsEnricher(sketch_id="s", scan_id="t", graph_service=None)
+    from flowsint_types.domain import Domain
+
+    results = await enricher.scan(
+        [Domain(domain="example.com"), Domain(domain="example.org")]
+    )
+    assert [ip.address for ip in results] == ["93.184.216.34"]
