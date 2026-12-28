@@ -487,6 +487,20 @@ class TestDeleteAllSketchNodes:
 
         assert result == 10
 
+    def test_delete_all_sketch_nodes_removes_them_in_batches(self):
+        mock_connection = MagicMock()
+        repo = Neo4jGraphRepository(neo4j_connection=mock_connection)
+
+        repo.delete_all_sketch_nodes(sketch_id="sketch-1")
+
+        # query() auto-commits, which IN TRANSACTIONS requires.
+        mock_connection.query.assert_called_once()
+        query, params = mock_connection.query.call_args.args
+        assert "DETACH DELETE n" in query
+        assert "IN TRANSACTIONS" in query
+        assert "deleted_at" not in query
+        assert params == {"sketch_id": "sketch-1"}
+
     def test_delete_all_sketch_nodes_no_connection(self):
         repo = repo_without_connection()
 

@@ -99,20 +99,22 @@ class InMemoryGraphRepository:
         return deleted
 
     def delete_all_sketch_nodes(self, sketch_id: str) -> int:
-        """Soft delete all nodes for a sketch. Returns count soft-deleted."""
-        deleted_at = datetime.now(timezone.utc).isoformat()
-        deleted_count = 0
+        """Permanently delete all nodes for a sketch. Returns count deleted."""
+        deleted = {
+            element_id
+            for element_id, data in self._nodes.items()
+            if data.get("sketch_id") == sketch_id
+        }
+        for element_id in deleted:
+            del self._nodes[element_id]
 
-        for data in self._nodes.values():
-            if data.get("sketch_id") == sketch_id and data.get("deleted_at") is None:
-                data["deleted_at"] = deleted_at
-                deleted_count += 1
+        self._edges = {
+            element_id: edge
+            for element_id, edge in self._edges.items()
+            if edge.get("source") not in deleted and edge.get("target") not in deleted
+        }
 
-        for data in self._edges.values():
-            if data.get("sketch_id") == sketch_id and data.get("deleted_at") is None:
-                data["deleted_at"] = deleted_at
-
-        return deleted_count
+        return len(deleted)
 
     def get_nodes_by_ids(
         self, node_ids: List[str], sketch_id: str
